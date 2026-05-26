@@ -1,23 +1,50 @@
-# ThreatWire News
+<div align="center">
 
-Real-time cybersecurity intelligence dashboard. Scrapes multiple security news sources, stores to PostgreSQL, and displays on a dark-themed web dashboard.
+# ⚡ ThreatWire News
+
+**Real-time cybersecurity intelligence dashboard**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-3.0+-000000.svg)](https://flask.palletsprojects.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-4169E1.svg)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker_Compose-2496ED.svg)](https://docs.docker.com/compose/)
+
+[Report Bug](https://github.com/glopez21/ThreatWireNews/issues) · [Request Feature](https://github.com/glopez21/ThreatWireNews/issues)
+
+</div>
+
+---
+
+ThreatWire News is a self-hosted cybersecurity news aggregation platform that scrapes multiple threat intelligence sources, stores articles in PostgreSQL with full-text search, and presents them through a dark-themed real-time dashboard.
+
+Built as a single `docker compose up -d` command — no external dependencies, no API keys required.
+
+## Why ThreatWire?
+
+Security teams and researchers need to track vulnerabilities, breaches, and threat actors across dozens of sources. ThreatWire News automates that process:
+
+- **Automated collection** — scrapes 5 cybersecurity news sources every hour
+- **Persistent storage** — articles stored in PostgreSQL with deduplication by URL
+- **Instant search** — full-text search across all collected articles
+- **Zero configuration** — one command to deploy, schema auto-creates on first run
+- **Self-contained** — no external APIs, no accounts, no keys
 
 ## Architecture
 
 ```
 ┌─────────────┐     ┌────────────┐     ┌──────────────┐
 │   Scraper   │────>│ PostgreSQL │<────│  Dashboard    │
-│ (5 sources) │     │            │     │  (Flask UI)   │
+│ (5 sources) │     │  + FTS     │     │  (Flask UI)   │
 └─────────────┘     └────────────┘     └──────────────┘
-                          │
-                    ┌─────┴─────┐
-                    │   Redis   │
-                    └───────────┘
-                          │
-                    ┌─────┴─────┐
-                    │ Scheduler │ (hourly cron)
-                    └───────────┘
+       ↑                                     │
+ ┌─────┴─────┐                        ┌─────┴─────┐
+ │ Scheduler │                        │   Redis    │
+ │ (1h cron) │                        │  (cache)   │
+ └───────────┘                        └───────────┘
 ```
+
+Each scrape run pulls articles, deduplicates against existing entries, and stores fresh content directly to PostgreSQL. The dashboard queries the database with Redis caching for sub-second page loads.
 
 ## Quick Start
 
@@ -25,69 +52,101 @@ Real-time cybersecurity intelligence dashboard. Scrapes multiple security news s
 git clone https://github.com/glopez21/ThreatWireNews.git
 cd ThreatWireNews
 
-# Configure
 cp .env.example .env
-
-# Build and run
 docker compose up -d
 
-# Scrape articles (first run)
+# First scrape — populates the database
 docker compose up scraper
-
-# Access the dashboard
-open http://localhost:8000
 ```
 
-The scraper runs automatically every hour via the scheduler service. On first deploy, run it manually once to populate the database.
+Open [http://localhost:8000](http://localhost:8000) — that's it.
 
-## Services
+The scheduler automatically re-scrapes every hour. No manual intervention needed.
 
-| Service | Port | Description |
-|---------|------|-------------|
-| Dashboard | 8000 | Web UI + REST API |
-| PostgreSQL | 15432 | Article storage |
-| Redis | 16379 | Caching layer |
-| Scraper | - | Runs once, triggered by scheduler |
-| Scheduler | - | Cron-based hourly scraper trigger |
+## Dashboard
+
+| | |
+|---|---|
+| **Homepage** | Featured article, per-source cards, article counts |
+| **Articles** | Paginated browser with source filtering and search |
+| **Article Modal** | Full content reader with link to original source |
+| **REST API** | JSON endpoints for articles, sources, stats, and search |
+
+Dark-themed UI designed for extended monitoring sessions.
 
 ## News Sources
 
-| Source | Slug | Method |
-|--------|------|--------|
-| The Hacker News | thn | Web scraping |
-| Network World | nww | RSS feed |
-| The Register | reg | Web scraping |
-| CyberNews | cn | Web scraping |
-| GBHackers | gbh | Web scraping (may be Cloudflare-blocked) |
+| Source | Slug | Method | Avg. Articles |
+|--------|------|--------|---------------|
+| The Hacker News | `thn` | Web scraping | 25-30 |
+| Network World | `nww` | RSS feed | 15-20 |
+| The Register | `reg` | Web scraping | 40-50 |
+| CyberNews | `cn` | Web scraping | 10-16 |
+| GBHackers | `gbh` | Web scraping | Varies (may be blocked) |
+
+Configure `SCRAPER_MAX_ARTICLES` in `.env` to cap per-source limits.
 
 ## API Endpoints
 
 | Endpoint | Description |
 |----------|-------------|
 | `GET /` | Dashboard homepage |
-| `GET /articles` | Paginated article browser |
-| `GET /api/articles` | JSON articles (supports `?limit=`, `?offset=`, `?source=`, `?q=`) |
-| `GET /api/sources` | Source list |
-| `GET /api/stats` | Article/source counts |
+| `GET /articles` | Paginated article browser with filtering |
+| `GET /api/articles` | JSON — `?limit=`, `?offset=`, `?source=`, `?q=` |
+| `GET /api/sources` | Active source list |
+| `GET /api/stats` | Article and source counts |
 | `GET /api/search?q=` | Full-text search |
-| `GET /health` | Health check |
+| `GET /health` | Service health check |
+
+All endpoints return JSON. The `/api/articles` endpoint supports pagination and source filtering for integration with other tools.
 
 ## Configuration
 
-All configuration is via `.env` (see `.env.example`). Key settings:
+All settings live in `.env` (see `.env.example`):
 
-- `SCRAPER_MAX_ARTICLES` — max articles per source per scrape (default: 20)
-- `SCRAPE_SCHEDULE` — cron schedule for automatic scraping (default: `0 * * * *` = hourly)
-- `DASHBOARD_PORT` — host port for web UI (default: 8000)
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DASHBOARD_PORT` | `8000` | Dashboard host port |
+| `POSTGRES_PORT_EXPOSED` | `15432` | PostgreSQL host port |
+| `REDIS_PORT_EXPOSED` | `16379` | Redis host port |
+| `SCRAPER_MAX_ARTICLES` | `20` | Max articles per source per run |
+| `SCRAPE_SCHEDULE` | `0 * * * *` | Cron schedule (default: hourly) |
+| `LOG_LEVEL` | `INFO` | Python logging level |
 
 ## Tech Stack
 
-- **Scraper**: Python, BeautifulSoup, requests
-- **Storage**: PostgreSQL 15
-- **Cache**: Redis 7
-- **Dashboard**: Flask, Jinja2
-- **Orchestration**: Docker Compose
+| Layer | Technology |
+|-------|------------|
+| Scraping | Python, BeautifulSoup, lxml, requests |
+| Storage | PostgreSQL 15 (full-text search via `tsvector`) |
+| Cache | Redis 7 |
+| Dashboard | Python, Flask, Jinja2 |
+| Scheduling | Cron (Docker container) |
+| Orchestration | Docker Compose |
+
+## Project Structure
+
+```
+ThreatWireNews/
+├── scraper/
+│   ├── main_scraper.py          # Orchestrator — runs all scrapers
+│   ├── db_store.py              # PostgreSQL storage with dedup
+│   └── scrapers/
+│       ├── thehackernews_scraper.py
+│       ├── networkworld_scraper.py
+│       ├── theregister_scraper.py
+│       ├── cybernews_scraper.py
+│       └── gbhackers_scraper.py
+├── dashboard/
+│   ├── app.py                   # Flask web UI and REST API
+│   ├── db.py                    # Database queries with JSON fallback
+│   ├── init_db.py               # Auto-schema creation and migration
+│   └── schema.sql               # PostgreSQL schema (idempotent)
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
 
 ## License
 
-MIT
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
