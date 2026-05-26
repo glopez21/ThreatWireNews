@@ -1,0 +1,122 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: ${APP_NAME:-threatwirenews}-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-threatwirenews}
+      POSTGRES_USER: ${POSTGRES_USER:-twnuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-twnpass}
+    ports:
+      - "${POSTGRES_PORT_EXPOSED:-15432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-twnuser}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - twn-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: ${APP_NAME:-threatwirenews}-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT_EXPOSED:-16379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - twn-network
+
+  scraper:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    container_name: ${APP_NAME:-threatwirenews}-scraper
+    restart: "no"
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-threatwirenews}
+      - POSTGRES_USER=${POSTGRES_USER:-twnuser}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-twnpass}
+      - SCRAPER_MAX_ARTICLES=${SCRAPER_MAX_ARTICLES:-20}
+      - SCRAPER_TIMEOUT=${SCRAPER_TIMEOUT:-30}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - twn-network
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: ${APP_NAME:-threatwirenews}-dashboard
+    restart: always
+    ports:
+      - "${DASHBOARD_PORT:-8000}:8000"
+    environment:
+      - APP_NAME=${APP_NAME:-threatwirenews}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - DATA_DIR=/data/scraped
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-threatwirenews}
+      - POSTGRES_USER=${POSTGRES_USER:-twnuser}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-twnpass}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - twn-network
+
+  scheduler:
+    image: python:3.12-slim
+    container_name: ${APP_NAME:-threatwirenews}-scheduler
+    restart: unless-stopped
+    depends_on:
+      - dashboard
+    environment:
+      - APP_NAME=${APP_NAME:-threatwirenews}
+      - SCRAPE_SCHEDULE=${SCRAPE_SCHEDULE:-0 * * * *}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    entrypoint: |
+      sh -c "
+        apt-get update && apt-get install -y --no-install-recommends cron curl &&
+        echo '$${SCRAPE_SCHEDULE} docker start $${APP_NAME:-threatwirenews}-scraper' > /etc/cron.d/pipeline &&
+        chmod 0644 /etc/cron.d/pipeline &&
+        cron -f
+      "
+    networks:
+      - twn-network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  twn-network:
+    driver: bridge

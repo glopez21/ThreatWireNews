@@ -1,0 +1,38 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[codz]
+*$py.class
+
+# Environments
+.env
+.venv
+env/
+venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Data (scraped articles - regenerate by running scraper)
+data/
+
+# Logs
+logs/
+
+# Docker
+.docker/
+
+# Python packaging
+*.egg-info/
+dist/
+build/
+
+# Ruff
+.ruff_cache/
+
+# Testing
+htmlcov/
+.coverage
+.pytest_cache/
