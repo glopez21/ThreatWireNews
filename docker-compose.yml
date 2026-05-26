@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-twnuser}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-twnpass}
     ports:
-      - "${POSTGRES_PORT_EXPOSED:-15432}:5432"
+      - "${POSTGRES_PORT_EXPOSED:-25432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,7 +24,7 @@ services:
     container_name: ${APP_NAME:-threatwirenews}-redis
     restart: unless-stopped
     ports:
-      - "${REDIS_PORT_EXPOSED:-16379}:6379"
+      - "${REDIS_PORT_EXPOSED:-26379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -63,7 +63,7 @@ services:
     container_name: ${APP_NAME:-threatwirenews}-dashboard
     restart: always
     ports:
-      - "${DASHBOARD_PORT:-8000}:8000"
+      - "${DASHBOARD_PORT:-28000}:8000"
     environment:
       - APP_NAME=${APP_NAME:-threatwirenews}
       - ENVIRONMENT=${ENVIRONMENT:-production}
