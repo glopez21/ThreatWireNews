@@ -212,6 +212,36 @@ def get_stats_db():
             }
 
 
+def get_chart_data_db():
+    with get_db() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """SELECT s.name AS source, s.slug, COUNT(a.id) AS count
+                   FROM sources s
+                   LEFT JOIN articles a ON a.source_id = s.id AND NOT a.is_duplicate
+                   WHERE s.active = TRUE
+                   GROUP BY s.name, s.slug
+                   ORDER BY count DESC"""
+            )
+            source_counts = [
+                {"source": r["source"], "slug": r["slug"], "count": r["count"]}
+                for r in cur.fetchall()
+            ]
+            cur.execute(
+                """SELECT DATE(created_at) AS day, COUNT(*) AS count
+                   FROM articles
+                   WHERE NOT is_duplicate
+                     AND created_at >= NOW() - INTERVAL '10 days'
+                   GROUP BY DATE(created_at)
+                   ORDER BY day"""
+            )
+            daily_counts = [
+                {"day": r["day"].isoformat() if hasattr(r["day"], "isoformat") else str(r["day"]), "count": r["count"]}
+                for r in cur.fetchall()
+            ]
+            return {"sources": source_counts, "daily": daily_counts}
+
+
 def _article_to_dict(row):
     result = {
         "id": str(row["id"]),
@@ -264,11 +294,21 @@ def get_sources_json():
 
 def get_stats_json():
     articles = _load_json_articles()
+    sources_list = sorted(set(a.get("source", "Unknown") for a in articles))
     return {
         "total_articles": len(articles),
-        "total_sources": len(set(a.get("source", "Unknown") for a in articles)),
+        "total_sources": len(sources_list),
         "last_updated": datetime.now().isoformat(),
     }
+
+
+def get_chart_data_json():
+    articles = _load_json_articles()
+    source_counts = []
+    for src in sorted(set(a.get("source", "Unknown") for a in articles)):
+        count = len([a for a in articles if a.get("source") == src])
+        source_counts.append({"source": src, "slug": src.lower().replace(" ", ""), "count": count})
+    return {"sources": source_counts, "daily": []}
 
 
 JUNK_TITLE_PATTERNS = [
@@ -414,6 +454,20 @@ def get_stats():
 
     cache_set("stats", stats, ttl=60)
     return stats
+
+
+def get_chart_data():
+    cached = cache_get("chart_data")
+    if cached is not None:
+        return cached
+
+    if DB_AVAILABLE:
+        data = get_chart_data_db()
+    else:
+        data = get_chart_data_json()
+
+    cache_set("chart_data", data, ttl=300)
+    return data
 
 
 # =============================================================================

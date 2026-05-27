@@ -21,6 +21,24 @@ except ImportError:
 
 log = logging.getLogger(__name__)
 
+def bust_cache():
+    try:
+        import redis
+        r = redis.Redis(
+            host=os.environ.get("REDIS_HOST", "redis"),
+            port=int(os.environ.get("REDIS_PORT", "6379")),
+            db=0,
+        )
+        r.ping()
+        keys = r.keys("articles:*") + r.keys("search:*") + r.keys("stats:*") + r.keys("chart_data:*")
+        if keys:
+            r.delete(*keys)
+            log.info(f"Cache busted: deleted {len(keys)} keys")
+        else:
+            log.info("Cache busted: no keys to delete")
+    except Exception as e:
+        log.info(f"Cache bust skipped: {e}")
+
 DB_CONFIG = {
     "host": os.environ.get("POSTGRES_HOST", "postgres"),
     "port": int(os.environ.get("POSTGRES_PORT", "5432")),
@@ -121,5 +139,6 @@ def store_articles(articles):
         log.error(f"Database connection error: {e}")
         return stored
 
+    bust_cache()
     log.info(f"Stored {stored} new articles (skipped {len(articles) - stored} duplicates)")
     return stored

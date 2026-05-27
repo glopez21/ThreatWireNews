@@ -86,6 +86,17 @@ CREATE TABLE IF NOT EXISTS summaries (
 -- INDEXES
 -- =============================================================================
 
+CREATE TABLE IF NOT EXISTS scrape_runs (
+    id SERIAL PRIMARY KEY,
+    started_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMP,
+    status TEXT NOT NULL DEFAULT 'running',
+    sources_run TEXT[],
+    articles_found INTEGER DEFAULT 0,
+    articles_stored INTEGER DEFAULT 0,
+    error_message TEXT
+);
+
 -- Articles
 CREATE INDEX IF NOT EXISTS idx_articles_source       ON articles(source_id);
 CREATE INDEX IF NOT EXISTS idx_articles_published     ON articles(published_date DESC);

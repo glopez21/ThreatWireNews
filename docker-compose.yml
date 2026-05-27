@@ -40,7 +40,7 @@ services:
       context: ./scraper
       dockerfile: Dockerfile
     container_name: ${APP_NAME:-threatwirenews}-scraper
-    restart: "no"
+    restart: unless-stopped
     environment:
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -48,7 +48,9 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-twnuser}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-twnpass}
       - SCRAPER_MAX_ARTICLES=${SCRAPER_MAX_ARTICLES:-20}
-      - SCRAPER_TIMEOUT=${SCRAPER_TIMEOUT:-30}
+      - SCRAPER_TIMEOUT=${SCRAPER_TIMEOUT:-600}
+      - SCRAPE_INTERVAL_MIN=${SCRAPE_INTERVAL_MIN:-2}
+      - SCRAPE_INTERVAL_MAX=${SCRAPE_INTERVAL_MAX:-4}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     depends_on:
       postgres:
@@ -87,27 +89,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 10s
-    networks:
-      - twn-network
-
-  scheduler:
-    image: python:3.12-slim
-    container_name: ${APP_NAME:-threatwirenews}-scheduler
-    restart: unless-stopped
-    depends_on:
-      - dashboard
-    environment:
-      - APP_NAME=${APP_NAME:-threatwirenews}
-      - SCRAPE_SCHEDULE=${SCRAPE_SCHEDULE:-0 * * * *}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    entrypoint: |
-      sh -c "
-        apt-get update && apt-get install -y --no-install-recommends cron curl &&
-        echo '$${SCRAPE_SCHEDULE} docker start $${APP_NAME:-threatwirenews}-scraper' > /etc/cron.d/pipeline &&
-        chmod 0644 /etc/cron.d/pipeline &&
-        cron -f
-      "
     networks:
       - twn-network
 

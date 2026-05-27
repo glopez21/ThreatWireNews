@@ -24,7 +24,7 @@ Built as a single `docker compose up -d` command — no external dependencies, n
 
 Security teams and researchers need to track vulnerabilities, breaches, and threat actors across dozens of sources. ThreatWire News automates that process:
 
-- **Automated collection** — scrapes 5 cybersecurity news sources every hour
+- **Automated collection** — scrapes 5 cybersecurity news sources every 2-4 hours with random jitter
 - **Persistent storage** — articles stored in PostgreSQL with deduplication by URL
 - **Instant search** — full-text search across all collected articles
 - **Zero configuration** — one command to deploy, schema auto-creates on first run
@@ -33,15 +33,15 @@ Security teams and researchers need to track vulnerabilities, breaches, and thre
 ## Architecture
 
 ```
-┌─────────────┐     ┌────────────┐     ┌──────────────┐
-│   Scraper   │────>│ PostgreSQL │<────│  Dashboard    │
-│ (5 sources) │     │  + FTS     │     │  (Flask UI)   │
-└─────────────┘     └────────────┘     └──────────────┘
-       ↑                                     │
- ┌─────┴─────┐                        ┌─────┴─────┐
- │ Scheduler │                        │   Redis    │
- │ (1h cron) │                        │  (cache)   │
- └───────────┘                        └───────────┘
+┌──────────────────────────────┐     ┌────────────┐     ┌──────────────┐
+│ Scraper + Scheduler          │     │ PostgreSQL │     │  Dashboard    │
+│ (2-4h randomized interval)   │────>│  + FTS     │<────│  (Flask UI)   │
+└──────────────────────────────┘     └────────────┘     └──────────────┘
+                                           │                    │
+                                     ┌─────┴─────┐
+                                     │   Redis    │
+                                     │  (cache)   │
+                                     └───────────┘
 ```
 
 Each scrape run pulls articles, deduplicates against existing entries, and stores fresh content directly to PostgreSQL. The dashboard queries the database with Redis caching for sub-second page loads.
@@ -61,7 +61,7 @@ docker compose up scraper
 
 Open [http://localhost:8000](http://localhost:8000) — that's it.
 
-The scheduler automatically re-scrapes every hour. No manual intervention needed.
+The scheduler automatically re-scrapes every 2-4 hours with random jitter to avoid predictable patterns. No manual intervention needed.
 
 ## Dashboard
 
@@ -110,7 +110,8 @@ All settings live in `.env` (see `.env.example`):
 | `POSTGRES_PORT_EXPOSED` | `15432` | PostgreSQL host port |
 | `REDIS_PORT_EXPOSED` | `16379` | Redis host port |
 | `SCRAPER_MAX_ARTICLES` | `20` | Max articles per source per run |
-| `SCRAPE_SCHEDULE` | `0 * * * *` | Cron schedule (default: hourly) |
+| `SCRAPE_INTERVAL_MIN` | `2` | Minimum hours between scrapes |
+| `SCRAPE_INTERVAL_MAX` | `4` | Maximum hours between scrapes |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 
 ## Tech Stack
@@ -121,7 +122,7 @@ All settings live in `.env` (see `.env.example`):
 | Storage | PostgreSQL 15 (full-text search via `tsvector`) |
 | Cache | Redis 7 |
 | Dashboard | Python, Flask, Jinja2 |
-| Scheduling | Cron (Docker container) |
+| Scheduling | Python (randomized interval) |
 | Orchestration | Docker Compose |
 
 ## Project Structure
@@ -130,6 +131,7 @@ All settings live in `.env` (see `.env.example`):
 ThreatWireNews/
 ├── scraper/
 │   ├── main_scraper.py          # Orchestrator — runs all scrapers
+│   ├── scheduler.py             # Auto-scraper with 2-4h random intervals
 │   ├── db_store.py              # PostgreSQL storage with dedup
 │   └── scrapers/
 │       ├── thehackernews_scraper.py

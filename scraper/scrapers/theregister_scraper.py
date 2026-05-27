@@ -54,6 +54,29 @@ HEADERS = {
 }
 
 
+def request_with_retry(url, headers, max_retries=3, timeout=15):
+    for attempt in range(max_retries):
+        try:
+            response = requests.get(url, headers=headers, timeout=timeout)
+            if response.status_code == 403:
+                if attempt < max_retries - 1:
+                    wait = (2 ** attempt) + (0.5 * attempt)
+                    print(f"  403 Forbidden, retrying in {wait:.1f}s (attempt {attempt+1}/{max_retries})...")
+                    time.sleep(wait)
+                    continue
+                return response
+            response.raise_for_status()
+            return response
+        except requests.exceptions.RequestException as e:
+            if attempt < max_retries - 1:
+                wait = (2 ** attempt) + (0.5 * attempt)
+                print(f"  Request error: {e}, retrying in {wait:.1f}s...")
+                time.sleep(wait)
+            else:
+                raise
+    return None
+
+
 def scrape_article(url, headers):
     """
     Scrape detailed content from a single article.
@@ -66,7 +89,7 @@ def scrape_article(url, headers):
         dict: Article information dictionary, or None on failure
     """
     try:
-        response = requests.get(url, headers=headers, timeout=15)
+        response = request_with_retry(url, headers)
         response.raise_for_status()
         soup = BeautifulSoup(response.content, "lxml")
 
@@ -128,17 +151,17 @@ def get_article_links(max_articles=50):
     """
     headers = HEADERS
     try:
-        response = requests.get(BASE_URL, headers=headers, timeout=15)
+        response = request_with_retry(BASE_URL, headers)
         response.raise_for_status()
         soup = BeautifulSoup(response.content, "lxml")
 
         links = []
         seen = set()
 
+        current_year = datetime.now().year
         for a in soup.find_all("a", href=True):
             href = a.get("href")
-            # Filter for 2026 articles
-            if href and ("/2026/" in href) and href not in seen:
+            if href and (f"/{current_year}/" in href) and href not in seen:
                 # Handle relative and absolute paths
                 if href.startswith("/"):
                     full_url = BASE_URL + href
